@@ -137,13 +137,12 @@ const defaultLines = (sp) => ((data.companion || {})[sp] || []).slice();
 function renderProfile(p) {
   const info = (data.talents || {})[p.species] || {};
   const prof = info.profile || {};
-  $('p-art').textContent = animalName(p.species) + (p.species === 'beau' ? ' mit Hexenhut' : '');
+  $('p-art').textContent = animalName(p.species) + (p.species === 'beau' && !/Hexenhut/.test(animalName(p.species)) ? ' mit Hexenhut' : '');
   for (const [id, key, def] of [['p-character', 'character', info.character], ['p-likes', 'likes', prof.likes], ['p-dislikes', 'dislikes', prof.dislikes]]) {
     $(id).value = p.profile[key] || def || '';
     $(id).dataset.def = def || '';
   }
-  $('p-talent').textContent = info.title || '';
-  $('p-talent-what').textContent = info.help ? fill(info.help.what, p) : info.desc || '';
+  renderProfileAbilities(p);
   $('p-created').textContent = new Date(`${p.created}T12:00:00`).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
   const q = (p.lines.length ? p.lines[0] : (data.samples || {})[p.species]) || '';
   $('p-quote').textContent = q ? `„${q.replace(/^[„"]|[“"]$/g, '')}“` : '';
@@ -151,28 +150,82 @@ function renderProfile(p) {
   $('p-special').hidden = p.species !== 'beau';
 }
 
-// ---------- Talent & Charakter-Extras ----------
+// Steckbrief-Zeile „Fähigkeiten“: welche an sind (Standard des Tiers = dessen Beschreibung)
+const ownAbilities = (sp) => Object.keys(data.abilities || {}).filter((id) => data.abilities[id].owner === sp);
+const activeAbilities = (sp, t = {}) => (Array.isArray(t.abilities) ? t.abilities : t.enabled === false ? [] : ownAbilities(sp));
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+function renderProfileAbilities(p) {
+  const info = (data.talents || {})[p.species] || {};
+  const act = activeAbilities(p.species, p.talent);
+  const titles = act.map((id) => (data.abilities[id] || {}).title).filter(Boolean);
+  $('p-talent').textContent = titles.length ? titles.join(', ') : 'keine';
+  $('p-talent-what').textContent = sameSet(act, ownAbilities(p.species)) && info.help ? fill(info.help.what, p)
+    : titles.length ? 'eigene Zusammenstellung' : 'alle Fähigkeiten ausgeschaltet';
+}
+
+// ---------- Fähigkeiten & Charakter ----------
 const DAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-const CLICK = { axolotl: 'eine erledigte Aufgabe zählen', blob: 'ein getrunkenes Glas Wasser zählen', beau: 'die Tageskarte ziehen', robot: 'den Systembericht zeigen' };
+const CLICK_ORDER = ['tasks', 'water', 'card', 'sysreport']; // wie im Hauptprozess: der Klick ohne App macht die erste
+const checkedAbilities = () => [...document.querySelectorAll('.ability')].filter((d) => d.querySelector('.ab-toggle').checked).map((d) => d.dataset.ability);
+function updateAbilityHints(p) {
+  const on = checkedAbilities();
+  const clicks = CLICK_ORDER.filter((id) => on.includes(id)).map((id) => data.abilities[id].click);
+  const name = $('f-name').value || p.name;
+  let text = '';
+  if (p.kind === 'none') {
+    if (clicks.length) text = `Klick auf ${name}: ${clicks[0]}.${clicks.length > 1 ? ` Rechtsklick: ${clicks.slice(1).join(', ')}.` : ''}`;
+  } else {
+    text = clicks.length ? `Rechtsklick auf ${name}: ${clicks.join(', ')} (ein Klick öffnet die verbundene App).` : `Ein Klick auf ${name} öffnet die verbundene App.`;
+  }
+  $('p-click').textContent = text;
+  const n = [...document.querySelectorAll('#t-more .ab-toggle')].filter((c) => c.checked).length;
+  $('t-more-count').textContent = n ? `(${n} an)` : '';
+}
 function renderTalent(species, t = {}, p = pet()) {
-  const info = (data.talents || {})[species];
-  const box = $('talent-box');
-  box.hidden = !info;
-  if (!info) return;
-  $('t-title').textContent = info.title;
-  const help = info.help || { what: info.desc, when: '', you: '' };
-  $('t-what').textContent = fill(help.what, p);
-  $('t-when').textContent = fill(help.when, p);
-  $('t-you').textContent = fill(help.you, p);
-  $('t-companion').textContent = info.companion || '';
-  const click = CLICK[species];
-  $('p-click').textContent = click ? (p.kind === 'none' ? `Klick auf ${p.name}: ${click}.` : `Rechtsklick auf ${p.name}: ${click} (ein Klick öffnet die verbundene App).`) : `Ein Klick auf ${p.name} öffnet die verbundene App.`;
-  if (!click && p.kind === 'none') $('p-click').textContent = '';
-  $('t-enabled').checked = t.enabled !== false;
-  const opts = $('t-options');
-  opts.replaceChildren();
-  for (const o of info.options) {
-    const v = t[o.key] ?? o.def;
+  const all = data.abilities || {};
+  const own = ownAbilities(species);
+  const active = activeAbilities(species, t);
+  $('t-animal').textContent = `${speciesName(species)} (${animalName(species)})`;
+  $('t-character').checked = typeof t.character === 'boolean' ? t.character : t.enabled !== false;
+  $('t-companion').textContent = ((data.talents || {})[species] || {}).companion || '';
+  const row = (id) => {
+    const a = all[id];
+    const on = active.includes(id);
+    const div = document.createElement('div');
+    div.className = `ability${on ? ' on' : ''}`;
+    div.dataset.ability = id;
+    const label = document.createElement('label');
+    label.className = 'check';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = on; cb.className = 'ab-toggle';
+    const title = document.createElement('strong');
+    title.textContent = a.title;
+    const owner = document.createElement('span');
+    owner.className = 'owner';
+    owner.textContent = a.owner === species ? `gehört zu ${speciesName(a.owner)}` : `von ${speciesName(a.owner)}`;
+    label.append(cb, title, owner);
+    const desc = document.createElement('p');
+    desc.className = 'hint';
+    desc.textContent = a.desc;
+    const opts = document.createElement('div');
+    opts.className = 'row';
+    for (const o of a.options) opts.appendChild(optionInput(o, t[o.key] ?? o.def));
+    opts.hidden = !on || !a.options.length;
+    cb.addEventListener('change', () => { div.classList.toggle('on', cb.checked); opts.hidden = !cb.checked || !a.options.length; updateAbilityHints(p); scheduleSave(); });
+    div.append(label, desc, opts);
+    return div;
+  };
+  $('t-own').replaceChildren(...own.map(row));
+  const others = Object.keys(all).filter((id) => all[id].owner !== species);
+  $('t-more').replaceChildren(...others.map(row));
+  $('t-more-box').open = others.some((id) => active.includes(id));
+  $('t-reset').onclick = () => { renderTalent(species, { character: true }, p); scheduleSave(); };
+  $('t-character').onchange = scheduleSave;
+  updateAbilityHints(p);
+}
+// ein Eingabefeld fuer eine Option (Uhrzeit, Wochentag, Text, Haken)
+function optionInput(o, v) {
+  {
     const label = document.createElement('label');
     let input;
     if (o.type === 'day') {
@@ -191,14 +244,19 @@ function renderTalent(species, t = {}, p = pet()) {
     else { label.className = o.type === 'text' ? 'grow' : ''; label.append(o.label, input); }
     input.addEventListener('input', scheduleSave);
     input.addEventListener('change', scheduleSave);
-    opts.appendChild(label);
+    return label;
   }
 }
+// Charakter an/aus, eingeschaltete Faehigkeiten und deren Optionen
 function collectTalent() {
-  if (!$('talent-box') || $('talent-box').hidden) return undefined;
-  const t = { enabled: $('t-enabled').checked };
-  for (const el of $('t-options').querySelectorAll('[data-key]')) {
-    t[el.dataset.key] = el.dataset.type === 'bool' ? el.checked : el.dataset.type === 'day' ? +el.value : el.value;
+  if (!$('talent-box')) return undefined;
+  const t = { character: $('t-character').checked, abilities: [] };
+  for (const div of document.querySelectorAll('.ability')) {
+    if (!div.querySelector('.ab-toggle').checked) continue;
+    t.abilities.push(div.dataset.ability);
+    for (const el of div.querySelectorAll('[data-key]')) {
+      t[el.dataset.key] = el.dataset.type === 'bool' ? el.checked : el.dataset.type === 'day' ? +el.value : el.value;
+    }
   }
   return t;
 }
@@ -388,13 +446,17 @@ function scheduleSave() {
       // anderes Tier: Farbe, Talent, Steckbrief und Standard-Sprueche des neuen Tiers (Name bleibt)
       const wasDefaultLines = $('f-lines').value.split('\n').map((s) => s.trim()).filter(Boolean).join('\n') === defaultLines(sp.dataset.last).join('\n');
       if (data.speciesColors) $('f-color').value = data.speciesColors[sp.value] || $('f-color').value;
-      const tmp = { ...p, species: sp.value, profile: { character: '', likes: '', dislikes: '' }, lines: [] };
-      renderTalent(sp.value, {}, tmp);
+      // Faehigkeiten: waren es genau die des alten Tiers, kommen die des neuen – eigene Zusammenstellung bleibt
+      const cur = collectTalent() || {};
+      const keep = !sameSet(cur.abilities || [], ownAbilities(sp.dataset.last));
+      const tmp = { ...p, species: sp.value, profile: { character: '', likes: '', dislikes: '' }, lines: [], talent: keep ? cur : { character: cur.character } };
+      renderTalent(sp.value, tmp.talent, tmp);
       renderProfile(tmp);
       if (wasDefaultLines) $('f-lines').value = defaultLines(sp.value).join('\n');
     }
     sp.dataset.last = sp.value;
     const c = collect();
+    renderProfileAbilities({ ...p, name: c.name || p.name, species: c.species, talent: c.talent });
     drawPet($('preview'), { ...p, species: c.species, color: c.color });
     $('f-color').closest('label').hidden = c.species === 'beau';
     for (const el of document.querySelectorAll('.pet-name')) el.textContent = c.name || p.name;

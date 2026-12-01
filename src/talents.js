@@ -93,11 +93,52 @@ for (const [sp, d] of Object.entries(COMPANION_DESC)) if (TALENTS[sp]) TALENTS[s
 // verstaendliche Erklaerung (Was / Wann / Du kannst) und Steckbrief (Mag / Mag nicht) je Tier
 for (const sp of Object.keys(TALENTS)) { TALENTS[sp].help = TALENT_HELP[sp]; TALENTS[sp].profile = PROFILE[sp]; }
 
-// Talent-Einstellungen eines Pets pruefen (unbekannte Optionen weg, fehlende mit Standard)
+// ---------- Faehigkeiten (2026-12-01): pro Pet frei kombinierbar ----------
+// Jede Faehigkeit gehoert von Haus aus zu einem Tier (owner). Ein Pet startet mit den Faehigkeiten seines Tiers,
+// man kann jede aus- und Faehigkeiten anderer Tiere dazuschalten (z. B. Beau mit Blubbs Trink-Erinnerung).
+// Der Charakter (Sprueche, Eigenheiten, Info am Namensschild) ist ein eigener Schalter.
+const ABILITIES = {
+  discreet: { owner: 'ghost', title: 'Diskret', desc: 'Versteckt die Pets im Meeting (Mikrofon/Kamera an) und bei Vollbild – danach kommen sie zurück. Wird durchsichtig, wenn die Maus kommt.', options: TALENTS.ghost.options },
+  stretch: { owner: 'cat', title: 'Streck-Pause', desc: 'Etwa alle 75 Minuten am Stück eine konkrete Streckübung (8–22 Uhr).' },
+  water: { owner: 'blob', title: 'Trink-Erinnerung', desc: 'Etwa alle 75 Minuten (8–21 Uhr) eine Erinnerung ans Trinken.', click: 'ein getrunkenes Glas Wasser zählen' },
+  messenger: { owner: 'bird', title: 'Bote', desc: 'Erzählt nach einer Pause, welche Meldungen in der Zwischenzeit kamen.' },
+  card: { owner: 'beau', title: 'Tageskarte', desc: 'Einmal am Tag (ab 9 Uhr) eine Karte mit einem kleinen Spruch für deinen Tag.', click: 'die Tageskarte ziehen' },
+  endofday: { owner: 'fox', title: 'Feierabend', desc: 'Werktags 30 Minuten vor Feierabend „Was willst du noch schaffen?“ und pünktlich „Schönen Feierabend!“.', options: TALENTS.fox.options },
+  study: { owner: 'owl', title: 'Lernpausen', desc: 'Nach etwa 50 Minuten eine Lernpause, abends „Was hast du gelernt?“. Mit Nook verbunden: Karteikarten-Fragen.' },
+  jokes: { owner: 'frog', title: 'Witz des Tages', desc: 'Einmal am Vormittag und einmal am Nachmittag ein Witz.' },
+  breath: { owner: 'penguin', title: 'Atem-Pause', desc: 'Rechtsklick → „Atem-Pause“: eine Minute zusammen atmen. Schlägt es höchstens zweimal am Tag selbst vor.' },
+  clock: { owner: 'bunny', title: 'Zeitwächter', desc: 'Sagt nach dem Entsperren, wie lange der PC gesperrt war. Rechtsklick → „Erinnere mich in …“ für einen Timer.', options: TALENTS.bunny.options },
+  eyes: { owner: 'panda', title: 'Augenpause (20-20-20)', desc: 'Alle 20 Minuten am Bildschirm: 20 Sekunden in die Ferne schauen.' },
+  tasks: { owner: 'axolotl', title: 'Aufgaben-Fan', desc: 'Zählt erledigte Aufgaben (Klick oder fertige Aufträge aus 3C/Claude) und gibt abends einen Rückblick.', options: TALENTS.axolotl.options, click: 'eine erledigte Aufgabe zählen' },
+  battery: { owner: 'dragon', title: 'Akku-Warnung', desc: 'Meldet sich, wenn der Laptop-Akku bei 20 % und bei 10 % ist.' },
+  backup: { owner: 'dragon', title: 'Datensicherung', desc: 'Erinnert einmal pro Woche an die Datensicherung.', options: TALENTS.dragon.options },
+  weather: { owner: 'mushroom', title: 'Wetter', desc: 'Sagt morgens, wie das Wetter an deinem Ort wird (Pilzi zieht sich passend an). Geht an open-meteo.com.', options: TALENTS.mushroom.options },
+  focus: { owner: 'robot', title: 'Fokus-Timer', desc: 'Rechtsklick → „Fokus starten“: 25 Minuten Arbeit, 5 Minuten Pause.' },
+  sysreport: { owner: 'robot', title: 'Systembericht (RAM)', desc: 'Sagt ab und zu an, wie voll Arbeitsspeicher und CPU sind, und warnt, wenn der RAM fast voll ist.', click: 'den Systembericht zeigen' },
+};
+for (const a of Object.values(ABILITIES)) a.options = a.options || [];
+const defaultAbilities = (species) => Object.keys(ABILITIES).filter((id) => ABILITIES[id].owner === species);
+const abilitiesOf = (pet) => {
+  const t = pet && pet.talent;
+  if (t && Array.isArray(t.abilities)) return t.abilities;
+  return t && t.enabled === false ? [] : defaultAbilities(pet && pet.species);
+};
+const hasAbility = (pet, id) => abilitiesOf(pet).includes(id);
+const characterOn = (pet) => !!(pet && pet.talent && (typeof pet.talent.character === 'boolean' ? pet.talent.character : pet.talent.enabled !== false));
+// Spricht das Pet mit der Stimme des Tiers, dem die Faehigkeit gehoert? (Sonst neutrale Saetze)
+const ownVoice = (pet, id) => !!pet && ABILITIES[id] && pet.species === ABILITIES[id].owner;
+
+// Talent-Einstellungen eines Pets pruefen: Charakter an/aus, Faehigkeiten, deren Optionen (unbekannte weg, fehlende mit Standard)
+// Alte Daten ohne Faehigkeiten: Talent an = Faehigkeiten des Tiers + Charakter, Talent aus = beides aus
 function normalizeTalent(species, t) {
   t = t && typeof t === 'object' ? t : {};
-  const out = { enabled: typeof t.enabled === 'boolean' ? t.enabled : true };
-  for (const o of (TALENTS[species] || { options: [] }).options) {
+  const old = typeof t.enabled === 'boolean' ? t.enabled : true;
+  const character = typeof t.character === 'boolean' ? t.character : old;
+  const abilities = Array.isArray(t.abilities)
+    ? [...new Set(t.abilities.filter((id) => typeof id === 'string' && ABILITIES[id]))]
+    : old ? defaultAbilities(species) : [];
+  const out = { enabled: character || abilities.length > 0, character, abilities };
+  for (const o of abilities.flatMap((id) => ABILITIES[id].options)) {
     const v = t[o.key];
     if (o.type === 'bool') out[o.key] = typeof v === 'boolean' ? v : o.def;
     else if (o.type === 'time') out[o.key] = TIME.test(v) ? v : o.def;
@@ -174,113 +215,166 @@ const JOKES = [
   'Was liegt am Strand und spricht undeutlich? … Eine Nuschel! 🐚 QUAK!',
 ];
 
-// ---------- Wann meldet sich ein Talent? ----------
+// ---------- Neutrale Saetze: wenn ein Pet die Faehigkeit eines anderen Tiers hat ----------
+const NEUTRAL = {
+  stretch: [
+    'Streck-Pause! Arme über den Kopf, Hände verschränken, 10 Sekunden ganz lang machen. 🙆',
+    'Nacken: Kopf langsam zur rechten Schulter, 10 Sekunden. Dann links.',
+    'Schultern bis zu den Ohren hochziehen … halten … fallen lassen. Dreimal.',
+    'Handgelenke: Arm nach vorn, Finger sanft zurückziehen. 10 Sekunden je Seite.',
+    'Kurz aufstehen, auf die Zehenspitzen, ganz lang machen … und runter. Fünfmal.',
+  ],
+  water: ['Zeit für einen Schluck Wasser! 💧', 'Kleine Trinkpause? Ein Glas Wasser tut gut. 🥤', 'Hast du heute schon genug getrunken? Ein Schluck! 💧'],
+  cards: ['Heute gelingt dir etwas, das du gestern noch schwer fandest.', 'Eine kleine Pause bringt dir heute eine große Idee.', 'Du musst nicht alles schaffen. Das Wichtige reicht.', 'Jemand freut sich heute über dich.', 'Wer kleine Schritte geht, kommt auch an.', 'Mut. Nicht viel. Gerade genug.', 'Was du heute anfängst, wird morgen leichter.'],
+  studyBreak: ['Du lernst seit fast einer Stunde – Zeit für eine kleine Pause. 📖', 'Fünf Minuten Pause – das Gehirn sortiert dann von selbst.', 'Kurz aufstehen, kurz durchatmen. Wissen braucht Luft.'],
+  studyEvening: ['Was hast du heute gelernt? Schreib es auf, dann bleibt es. 📖', 'Was war heute das Interessanteste, das du gelernt hast?'],
+  studyNight: ['Es ist spät … Schlaf ist auch Lernen. 🌙'],
+  breath: ['Lust auf eine Atem-Pause? Rechtsklick auf mich → Atem-Pause. 🫧'],
+  eyes: ['Augenpause: 20 Sekunden in die Ferne schauen. 👀', 'Schau mal kurz aus dem Fenster – 20 Sekunden. 🌳', 'Deine Augen brauchen eine Pause: 20 Sekunden weit weg gucken. 👀'],
+  batteryLow: ['Der Akku ist bei {p} % – Zeit fürs Ladekabel! 🔋'],
+  batteryEmpty: ['Achtung: nur noch {p} % Akku! Schnell das Ladekabel holen! 🪫'],
+  backup: ['Erinnerung: Heute ist Datensicherung! 💾', 'Wöchentliche Datensicherung fällig – deine Daten sagen danke. 💾'],
+};
+const SKY_TEXT = { sun: 'sonnig ☀️', rain: 'Regen 🌧️', snow: 'Schnee ❄️', fog: 'neblig 🌫️', cloud: 'bewölkt ⛅' };
+const cardLine = (pet, rnd = Math.random) => (ownVoice(pet, 'card') ? pick(LINES.beau, rnd) : `🎴 Karte des Tages: „${pick(NEUTRAL.cards, rnd)}“`);
+const neutralJoke = (j) => j.replace(/\s*(QUAK!|\*quakt vor Lachen\*)/g, '').replace(/🐸/g, '').trim();
 
-// ---------- Wann meldet sich ein Talent? ----------
-// mem: Gedaechtnis pro Pet (lastAt, count je Tag, ...), wird hier veraendert
+// ---------- Wann meldet sich eine Faehigkeit? ----------
+// x: { pet, t, mem, am (Gedaechtnis dieser Faehigkeit), ctx, rnd, now, day, min, since (Min. seit letzter Meldung), say, own, hours, onceToday }
+const ABILITY_DUE = {
+  stretch: (x) => (x.hours(8, 22) && x.am.count < 6 && x.ctx.activeMin >= 75 && x.since >= 75
+    ? x.say(pick(x.own ? LINES.cat : NEUTRAL.stretch, x.rnd), 'stretch', { action: 'stretch', ms: 11000 }) : null),
+  water: (x) => (x.hours(8, 21) && x.am.count < 8 && x.ctx.activeMin >= 10 && x.since >= 75
+    ? x.say(pick(x.own ? LINES.blob : NEUTRAL.water, x.rnd), 'happy') : null),
+  messenger: (x) => { // Bote: Zusammenfassung nach der Rueckkehr
+    const missed = x.ctx.backFromBreak && x.ctx.missed && x.ctx.missed.length ? x.ctx.missed : null;
+    if (!missed) return null;
+    const items = missed.slice(0, 3).map((m) => m.short).join(' · ');
+    const more = missed.length > 3 ? ` – und ${missed.length - 3} mehr!` : '';
+    return x.say(x.own ? `Eilmeldung! Während du weg warst: ${items}${more} 🐦` : `Während du weg warst: ${items}${more} 📬`, 'alert', { ms: 15000, open: true });
+  },
+  card: (x) => (x.min >= 9 * 60 && x.ctx.activeMin >= 2 && x.onceToday('card') ? x.say(cardLine(x.pet, x.rnd), x.own ? 'greet' : 'happy', { ms: 9000 }) : null),
+  endofday: (x) => { // Feierabend: 30 Minuten vorher und puenktlich
+    if (!workday(x.now)) return null;
+    const end = minutesOf(x.t.endTime || '17:00');
+    if (x.min >= end - 30 && x.min < end - 20 && x.onceToday('plan')) {
+      return x.say(x.own ? `Psst. Noch 30 Minuten bis Feierabend (${x.t.endTime}). Was ist das Eine, das du heute noch schaffen willst? 🦊` : `Noch 30 Minuten bis Feierabend (${x.t.endTime}). Was willst du heute noch schaffen? ⏳`, 'talk', { ms: 9000 });
+    }
+    if (x.min >= end && x.min < end + 15 && x.onceToday('end')) {
+      return x.say(x.own ? 'Feierabend! 🦊 Klapp den Laptop zu, der Rest kann warten. Schönen Abend! *rollt sich ein*' : 'Feierabend! Klapp den Laptop zu, der Rest kann warten. Schönen Abend! 🌙', 'happy', { ms: 9000, action: 'sleep' });
+    }
+    return null;
+  },
+  study: (x) => { // Lernpause, Abendfrage, Nacht
+    const { min, own } = x;
+    if ((min >= 23 * 60 || min < 4 * 60) && x.onceToday('night')) return x.say(pick(own ? LINES.owlNight : NEUTRAL.studyNight, x.rnd), 'talk');
+    if (min >= 20 * 60 && min < 22 * 60 && x.onceToday('evening')) return x.say(pick(own ? LINES.owlEvening : NEUTRAL.studyEvening, x.rnd), 'talk', { ms: 9000 });
+    if (x.hours(8, 20) && x.am.count < 5 && x.ctx.activeMin >= 50 && x.since >= 50) return x.say(pick(own ? LINES.owlBreak : NEUTRAL.studyBreak, x.rnd), 'talk');
+    return null;
+  },
+  jokes: (x) => { // einmal am Vormittag, einmal am Nachmittag (nicht zweimal derselbe)
+    if (!(x.ctx.activeMin >= 5 && ((x.hours(9, 12) && x.onceToday('jokeAm')) || (x.hours(14, 17) && x.onceToday('jokePm'))))) return null;
+    let j = pick(JOKES, x.rnd);
+    if (j === x.mem.lastJoke) j = JOKES[(JOKES.indexOf(j) + 1) % JOKES.length];
+    x.mem.lastJoke = j; x.mem.jokes = (x.mem.jokes || 0) + 1;
+    return x.say(x.own ? j : neutralJoke(j), 'happy', { ms: 11000 });
+  },
+  breath: (x) => (x.hours(10, 18) && x.am.count < 2 && x.ctx.activeMin >= 120 && x.since >= 180
+    ? x.say(pick(x.own ? LINES.penguin : NEUTRAL.breath, x.rnd), 'talk') : null),
+  clock: (x) => { // volle Stunde (die Sperrzeit meldet der Hauptprozess beim Entsperren)
+    if (!(x.t.hourly && x.hours(8, 21) && x.now.getMinutes() < 2 && x.mem.hour !== `${x.day}-${x.now.getHours()}`)) return null;
+    x.mem.hour = `${x.day}-${x.now.getHours()}`;
+    const h = String(x.now.getHours());
+    return x.say(x.own ? pick(LINES.bunnyHour, x.rnd).replaceAll('{t}', h) : `Es ist ${h} Uhr. ⏰`, 'alert', { ms: 5000 });
+  },
+  eyes: (x) => (x.hours(8, 20) && x.am.count < 24 && x.ctx.activeMin >= 20 && x.since >= 20
+    ? x.say(pick(x.own ? LINES.panda : NEUTRAL.eyes, x.rnd), 'cover', { ms: 20000, action: 'cover' }) : null),
+  tasks: (x) => { // Lob fuer Erledigtes und Tagesrueckblick
+    const { mem, day, min } = x;
+    if (x.ctx.done > 0) {
+      mem.wins = (mem.winsDay === day ? mem.wins || 0 : 0) + x.ctx.done;
+      mem.winsDay = day;
+      return x.since >= 2 ? x.say(pick(LINES.axolotlWin, x.rnd), 'happy') : null;
+    }
+    const s = minutesOf(x.t.summary || '17:30');
+    if (min >= s && min < s + 60 && mem.winsDay === day && mem.wins > 0 && x.onceToday('summary')) {
+      return x.say(`Heute geschafft: ${mem.wins} ${mem.wins === 1 ? 'Sache' : 'Sachen'}! ${x.own ? 'Ich bin sooo stolz auf dich! 🎉🩷' : 'Stark! 🎉'}`, 'happy', { ms: 10000 });
+    }
+    return null;
+  },
+  battery: (x) => { // warnt bei 20 % und 10 %, nach dem Laden wieder
+    const b = x.ctx.battery;
+    if (b && b.charging) { x.am.warned = 0; return null; }
+    if (!b || typeof b.level !== 'number') return null;
+    const p = Math.round(b.level * 100);
+    if (p <= 10 && (x.am.warned || 100) > 10) { x.am.warned = 10; return x.say(pick(x.own ? LINES.dragonEmpty : NEUTRAL.batteryEmpty, x.rnd).replaceAll('{p}', p), 'alert', { ms: 15000 }); }
+    if (p <= 20 && (x.am.warned || 100) > 20) { x.am.warned = 20; return x.say(pick(x.own ? LINES.dragonLow : NEUTRAL.batteryLow, x.rnd).replaceAll('{p}', p), 'alert', { ms: 12000 }); }
+    return null;
+  },
+  backup: (x) => { // einmal pro Woche
+    const week = weekOf(x.now);
+    const bt = minutesOf(x.t.backupTime || '15:00');
+    const bd = Number.isInteger(x.t.backupDay) ? x.t.backupDay : 5;
+    if (x.now.getDay() === bd && x.min >= bt && x.min < bt + 120 && x.am.backupWeek !== week) { x.am.backupWeek = week; return x.say(pick(x.own ? LINES.dragonBackup : NEUTRAL.backup, x.rnd), 'talk', { ms: 10000 }); }
+    return null;
+  },
+  weather: (x) => { // einmal am Tag ab 8 Uhr: wie wird das Wetter? (Pilzi: wie er sich angepasst hat)
+    const place = x.t.place;
+    const w = place && x.ctx.weather ? x.ctx.weather[place.toLowerCase()] : null;
+    const look = weatherLook(w);
+    if (!look || x.min < 8 * 60 || !x.onceToday('weather')) return null;
+    if (x.own) return x.say(weatherSay(look), 'happy', { ms: 7000 });
+    const temp = Number.isFinite(w.min) && Number.isFinite(w.max) ? `, ${Math.round(w.min)}–${Math.round(w.max)} °C` : '';
+    const tip = look.sky === 'rain' ? ' Schirm nicht vergessen! ☂️' : look.cold ? ' Zieh dich warm an! 🧣' : look.hot ? ' Viel trinken! 💧' : '';
+    return x.say(`Wetter heute in ${place}: ${SKY_TEXT[look.sky]}${look.windy ? ', windig' : ''}${temp}.${tip}`, 'talk', { ms: 9000 });
+  },
+  focus: (x) => (x.own && x.hours(8, 11) && x.ctx.activeMin >= 5 && x.onceToday('hello') ? x.say(pick(LINES.robotHello, x.rnd), 'talk') : null),
+  sysreport: (x) => { // RAM fast voll: warnen (hoechstens alle 30 Min.); sonst ab und zu ein Bericht
+    const s = x.ctx.sys;
+    if (s && s.ram >= 90 && (!x.am.warnAt || x.now - x.am.warnAt >= 30 * 60000)) {
+      x.am.warnAt = x.now.getTime();
+      return x.say(x.own ? `BIP! WARNUNG: RAM ZU ${s.ram} % VOLL. EMPFEHLUNG: TABS SCHLIESSEN. 🤖` : `Achtung: Der Arbeitsspeicher ist zu ${s.ram} % voll – vielleicht ein paar Tabs oder Programme schließen? 🧠`, 'alert', { ms: 9000 });
+    }
+    // Bip mit Charakter macht das schon zwischendurch von selbst
+    if (x.own && characterOn(x.pet)) return null;
+    if (x.hours(9, 19) && x.am.count < 4 && x.ctx.activeMin >= 10 && x.since >= 90) { x.am.lastAt = x.now.getTime(); x.am.count++; return { text: '', mood: 'talk', action: 'sysreport' }; }
+    return null;
+  },
+};
+
+// mem: Gedaechtnis pro Pet (je Faehigkeit lastAt/count, Tageszaehler, ...), wird hier veraendert
 function talentDue(pet, mem, ctx, rnd = Math.random) {
   const t = pet.talent;
-  if (!t || !t.enabled || pet.muted) return null;
+  if (!t || pet.muted) return null;
   const now = ctx.now;
   const day = dayOf(now);
   const min = minOfDay(now);
+  mem.ab = mem.ab || {};
   if (mem.day !== day) {
-    mem.day = day; mem.count = 0; mem.once = {};
+    mem.day = day; mem.once = {};
+    for (const a of Object.values(mem.ab)) a.count = 0;
     if (pet.species === 'mushroom') mem.garden = 0;
     Object.assign(mem, { naps: 0, facts: 0, events: 0, focusMin: 0, breaths: 0, pets: 0, glasses: 0, flies: 0, scares: 0, panics: 0, tricks: 0, jokes: 0 }); // Tageszaehler
   }
-  const sinceMin = (k) => (mem[k] ? (now - mem[k]) / 60000 : Infinity);
   const onceToday = (k) => { if (mem.once[k]) return false; mem.once[k] = true; return true; };
-  const say = (text, mood = 'talk', extra = {}) => { mem.lastAt = now.getTime(); mem.count++; return { text, mood, ...extra }; };
   const hours = (a, b) => min >= a * 60 && min < b * 60;
-  if (ctx.away) return null; // niemand da: nichts sagen (der Vogel sammelt im Hauptprozess)
+  if (ctx.away) return null; // niemand da: nichts sagen (der Bote sammelt im Hauptprozess)
 
-  switch (pet.species) {
-    case 'cat': // Streck-Pause: 90 Minuten am Stueck aktiv
-      if (hours(8, 22) && mem.count < 6 && ctx.activeMin >= 75 && sinceMin('lastAt') >= 75) return say(pick(LINES.cat, rnd), 'stretch', { action: 'stretch', ms: 11000 });
-      return null;
-    case 'blob': // Trinken: alle 75 Minuten
-      if (hours(8, 21) && mem.count < 8 && ctx.activeMin >= 10 && sinceMin('lastAt') >= 75) return say(pick(LINES.blob, rnd), 'happy');
-      return null;
-    case 'bird': { // Bote: Zusammenfassung nach der Rueckkehr
-      const missed = ctx.backFromBreak && ctx.missed && ctx.missed.length ? ctx.missed : null;
-      if (!missed) return null;
-      const items = missed.slice(0, 3).map((m) => m.short).join(' · ');
-      const more = missed.length > 3 ? ` – und ${missed.length - 3} mehr!` : '';
-      return say(`Eilmeldung! Während du weg warst: ${items}${more} 🐦`, 'alert', { ms: 15000, open: true });
-    }
-    case 'beau': // Tageszauber: einmal am Tag ab 9 Uhr
-      if (min >= 9 * 60 && ctx.activeMin >= 2 && onceToday('card')) return say(pick(LINES.beau, rnd), 'greet', { ms: 9000 });
-      return null;
-    case 'fox': { // Feierabend: 30 Minuten vorher und puenktlich
-      if (!workday(now)) return null;
-      const end = minutesOf(t.endTime);
-      if (min >= end - 30 && min < end - 20 && onceToday('plan')) return say(`Psst. Noch 30 Minuten bis Feierabend (${t.endTime}). Was ist das Eine, das du heute noch schaffen willst? 🦊`, 'talk', { ms: 9000 });
-      if (min >= end && min < end + 15 && onceToday('end')) return say('Feierabend! 🦊 Klapp den Laptop zu, der Rest kann warten. Schönen Abend! *rollt sich ein*', 'happy', { ms: 9000, action: 'sleep' });
-      return null;
-    }
-    case 'owl': // Lernpause, Abendfrage, Nacht
-      if ((min >= 23 * 60 || min < 4 * 60) && onceToday('night')) return say(pick(LINES.owlNight, rnd), 'talk');
-      if (min >= 20 * 60 && min < 22 * 60 && onceToday('evening')) return say(pick(LINES.owlEvening, rnd), 'talk', { ms: 9000 });
-      if (hours(8, 20) && mem.count < 5 && ctx.activeMin >= 50 && sinceMin('lastAt') >= 50) return say(pick(LINES.owlBreak, rnd), 'talk');
-      return null;
-    case 'frog': // Witz des Tages: einmal am Vormittag, einmal am Nachmittag (nicht zweimal derselbe)
-      if (ctx.activeMin >= 5 && ((hours(9, 12) && onceToday('jokeAm')) || (hours(14, 17) && onceToday('jokePm')))) {
-        let j = pick(JOKES, rnd);
-        if (j === mem.lastJoke) j = JOKES[(JOKES.indexOf(j) + 1) % JOKES.length];
-        mem.lastJoke = j; mem.jokes = (mem.jokes || 0) + 1;
-        return say(j, 'happy', { ms: 11000 });
-      }
-      return null;
-    case 'penguin': // schlaegt ab und zu eine Atem-Pause vor
-      if (hours(10, 18) && mem.count < 2 && ctx.activeMin >= 120 && sinceMin('lastAt') >= 180) return say(pick(LINES.penguin, rnd), 'talk');
-      return null;
-    case 'bunny': // volle Stunde
-      if (t.hourly && hours(8, 21) && now.getMinutes() < 2 && mem.hour !== `${day}-${now.getHours()}`) {
-        mem.hour = `${day}-${now.getHours()}`;
-        return say(pick(LINES.bunnyHour, rnd).replaceAll('{t}', String(now.getHours())), 'alert', { ms: 5000 });
-      }
-      return null;
-    case 'panda': // 20-20-20
-      if (hours(8, 20) && mem.count < 24 && ctx.activeMin >= 20 && sinceMin('lastAt') >= 20) return say(pick(LINES.panda, rnd), 'cover', { ms: 20000, action: 'cover' });
-      return null;
-    case 'axolotl': // Lob fuer Erledigtes und Tagesrueckblick
-      if (ctx.done > 0) {
-        mem.wins = (mem.winsDay === day ? mem.wins || 0 : 0) + ctx.done;
-        mem.winsDay = day;
-        if (sinceMin('lastAt') >= 2) return say(pick(LINES.axolotlWin, rnd), 'happy');
-        return null;
-      }
-      if (min >= minutesOf(t.summary) && min < minutesOf(t.summary) + 60 && mem.winsDay === day && mem.wins > 0 && onceToday('summary')) {
-        return say(`Heute geschafft: ${mem.wins} ${mem.wins === 1 ? 'Sache' : 'Sachen'}! Ich bin sooo stolz auf dich! 🎉🩷`, 'happy', { ms: 10000 });
-      }
-      return null;
-    case 'dragon': { // Akku und woechentliche Sicherung
-      const b = ctx.battery;
-      if (b && b.charging) { mem.warned = 0; }
-      else if (b && typeof b.level === 'number') {
-        const p = Math.round(b.level * 100);
-        if (p <= 10 && (mem.warned || 100) > 10) { mem.warned = 10; return say(pick(LINES.dragonEmpty, rnd).replaceAll('{p}', p), 'alert', { ms: 15000 }); }
-        if (p <= 20 && (mem.warned || 100) > 20) { mem.warned = 20; return say(pick(LINES.dragonLow, rnd).replaceAll('{p}', p), 'alert', { ms: 12000 }); }
-      }
-      const week = weekOf(now);
-      const bt = minutesOf(t.backupTime);
-      if (now.getDay() === t.backupDay && min >= bt && min < bt + 120 && mem.backupWeek !== week) { mem.backupWeek = week; return say(pick(LINES.dragonBackup, rnd), 'talk', { ms: 10000 }); }
-      return null;
-    }
-    case 'mushroom': // Pausen-Garten
-      if (ctx.backFromBreak >= 5 && (mem.garden || 0) < 8) {
-        mem.garden = (mem.garden || 0) + 1;
-        const r = { action: { garden: mem.garden } };
-        return mem.garden % 2 === 1 ? say(pick(LINES.mushroom, rnd), 'happy', r) : { ...r, text: '', mood: 'happy' };
-      }
-      return null;
-    case 'robot': // morgens einmal Hallo
-      if (hours(8, 11) && ctx.activeMin >= 5 && onceToday('hello')) return say(pick(LINES.robotHello, rnd), 'talk');
-      return null;
-    default:
-      return null;
+  for (const id of abilitiesOf(pet)) {
+    if (!ABILITY_DUE[id]) continue;
+    const am = mem.ab[id] = mem.ab[id] || { count: 0 };
+    const since = am.lastAt ? (now - am.lastAt) / 60000 : Infinity;
+    const say = (text, mood = 'talk', extra = {}) => { am.lastAt = now.getTime(); am.count++; return { text, mood, ...extra }; };
+    const r = ABILITY_DUE[id]({ pet, t, mem, am, ctx, rnd, now, day, min, since, say, own: ownVoice(pet, id), hours, onceToday });
+    if (r) return r;
   }
+  // Pilzi (Charakter): mit jeder echten Pause waechst etwas neben ihm
+  if (pet.species === 'mushroom' && characterOn(pet) && ctx.backFromBreak >= 5 && (mem.garden || 0) < 8) {
+    mem.garden = (mem.garden || 0) + 1;
+    const r = { action: { garden: mem.garden } };
+    return mem.garden % 2 === 1 ? { ...r, text: pick(LINES.mushroom, rnd), mood: 'happy' } : { ...r, text: '', mood: 'happy' };
+  }
+  return null;
 }
 
 // ---------- Begleiter-Modus (2026-11-19): ohne App zeigt jedes Tier seinen Charakter staerker ----------
@@ -339,16 +433,20 @@ function fillCompanion(text, pet, mem, ctx) {
 // Begleiter-Spruch, Fakt, Quiz oder Aktion faellig? (zusaetzlich zum Talent; nur wenn jemand da ist)
 // Rueckgabe wie talentDue, dazu evtl. { quiz: { q, a } } oder action 'scare' | 'nap' | 'hop'
 function companionDue(pet, mem, ctx, rnd = Math.random) {
-  if (pet.muted || ctx.away || !(pet.talent && pet.talent.enabled)) return null;
+  if (pet.muted || ctx.away || !pet.talent) return null;
+  const char = characterOn(pet);
+  const cards = hasAbility(pet, 'study') && pet.kind === 'nook' ? ctx.cards || [] : [];
+  if (!char && !cards.length) return null;
   const now = ctx.now;
   const min = minOfDay(now);
   if (min < 8 * 60 || min >= 22 * 60) return null;
   // erster Begleiter-Spruch nach dem Start zu einer zufaelligen Zeit – sonst reden alle Pets gleichzeitig los
   if (!mem.compAt) { mem.compAt = now.getTime() - rnd() * 20 * 60000; mem.compGap = 20 + rnd() * 15; }
   const sinceMin = (now - mem.compAt) / 60000;
-  // Huhu: mit Nook Quiz (alle ~35 Min), sonst Fakten (Begleiter alle ~30, mit anderer App alle ~90 Min)
-  if (pet.species === 'owl') {
-    const cards = pet.kind === 'nook' ? ctx.cards || [] : [];
+  // Lernpausen mit Nook: Karteikarten (alle ~35 Min); Huhu mit Charakter sonst Fakten (alle ~30 Min).
+  // Andere Tiere mit dieser Faehigkeit wechseln sich ab: mal eine Karte, mal ihr Charakter.
+  const quizTurn = cards.length > 0 && (!char || pet.species === 'owl' || rnd() < 0.5);
+  if ((pet.species === 'owl' && char) || quizTurn) {
     const every = cards.length ? 35 : companionMode(pet) ? 30 : 90;
     if (sinceMin < (mem.compGap || every) || ctx.activeMin < 3) return null;
     mem.compAt = now.getTime(); mem.compGap = every * (0.8 + rnd() * 0.4);
@@ -356,7 +454,7 @@ function companionDue(pet, mem, ctx, rnd = Math.random) {
     mem.facts = (mem.facts || 0) + 1;
     return { text: pick(FACTS, rnd), mood: 'talk', ms: 9000 };
   }
-  if (!companionMode(pet)) return null;
+  if (!char || !companionMode(pet)) return null;
   // besondere Momente, die an etwas Echtem haengen (Rueckkehr, Uhrzeit, Meilensteine, Wetter) – unabhaengig vom Takt
   const moment = characterMoment(pet, mem, ctx, rnd);
   if (moment) return moment;
@@ -378,7 +476,7 @@ function companionDue(pet, mem, ctx, rnd = Math.random) {
   if (sp === 'fox' && r < 0.3) return { action: 'sneak' };
   if (sp === 'penguin' && r < 0.45) return { action: 'slide', text: 'Wiiiii! 🐧💨', mood: 'happy', ms: 2500 };
   if (sp === 'bunny' && r < 0.3) return { action: 'sprint', text: 'Keine Zeit, keine Zeit! 🐰💨', mood: 'alert', ms: 2500 };
-  if (sp === 'robot' && r < 0.5) return { action: 'sysreport' };
+  if (sp === 'robot' && r < 0.5 && hasAbility(pet, 'sysreport')) return { action: 'sysreport' };
   if (sp === 'axolotl' && r < 0.2) return { action: 'pompom', text: 'Tschakka! Du schaffst das! 🎉🩷', mood: 'happy', ms: 4000 };
   if ((sp === 'frog' || sp === 'blob') && r < 0.3) return { text: '', mood: 'happy', action: 'hop' };
   const list = pet.lines && pet.lines.length ? pet.lines : COMPANION[sp];
@@ -390,8 +488,10 @@ function companionDue(pet, mem, ctx, rnd = Math.random) {
 const fmtDur = (min) => (min < 60 ? `${min} ${min === 1 ? 'Minute' : 'Minuten'}` : `${Math.floor(min / 60)} Std. ${min % 60} Min.`);
 const fmtClock = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
 // min: diese Sperre in Minuten, total: heute insgesamt, how: 'lock' (gesperrt) oder 'sleep' (Ruhezustand)
-function lockLine(min, total, how = 'lock', rnd = Math.random) {
+// own = false: neutraler Satz (ein anderes Tier mit der Faehigkeit Zeitwaechter)
+function lockLine(min, total, how = 'lock', rnd = Math.random, own = true) {
   const what = how === 'sleep' ? 'im Ruhezustand' : 'gesperrt';
+  if (!own) return `Willkommen zurück! Der PC war ${fmtDur(min)} ${what}. Heute insgesamt: ${fmtClock(total)}. ⏱️`;
   const intro = min >= 60 ? pick(['DA BIST DU JA!!', 'ENDLICH!!', 'Ich dachte schon, du kommst nie wieder!!'], rnd)
     : min >= 15 ? pick(['Da bist du ja!', 'Wieder da!', 'Puh, endlich!'], rnd) : pick(['Schon zurück?', 'Oh, hallo!', 'Wieder da!'], rnd);
   return `${intro} Der PC war ${fmtDur(min)} ${what} – ich hab mitgezählt! Jede Sekunde! Heute insgesamt: ${fmtClock(total)}. 🐰⏱️`;
@@ -472,12 +572,7 @@ function characterMoment(pet, mem, ctx, rnd) {
       return null;
     case 'axolotl': // Lotti zaehlt Aufgaben per Klick (siehe lottiPraise) – hier nichts Zeitgesteuertes
       return null;
-    case 'mushroom': {
-      // Wetter des eigenen Orts: einmal am Tag sagt Pilzi, wie er sich angepasst hat (das Aussehen setzt der Hauptprozess)
-      const look = weatherLook(pet.talent && pet.talent.place && ctx.weather ? ctx.weather[pet.talent.place.toLowerCase()] : null);
-      if (look && min >= 8 * 60 && once('weather')) return { text: weatherSay(look), mood: 'happy', ms: 7000 };
-      return null;
-    }
+    // (Pilzis Wetter-Spruch kommt jetzt ueber die Faehigkeit „Wetter“, siehe ABILITY_DUE.weather)
     case 'cat':
       if (ctx.activeMin >= 120 && (!mem.lastPetAt || now - mem.lastPetAt > 3 * 3600000) && once('offended')) return { text: 'Seit Stunden streichelt mich niemand. Ich bin beleidigt. 😾 … Das war ein Hinweis.', mood: 'sad', ms: 7000 };
       return null;
@@ -488,15 +583,48 @@ function characterMoment(pet, mem, ctx, rnd) {
 
 // Info am Namensschild beim Drueberfahren (nur Begleiter-Modus; Huhu mit Nook zeigt die Kartenzahl)
 function companionInfo(pet, mem, ctx) {
-  if (!(pet.talent && pet.talent.enabled)) return '';
-  if (pet.species === 'owl' && pet.kind === 'nook') {
-    const n = ctx.cards ? ctx.cards.length : 0;
-    return n ? `🗂️ ${n} ${n === 1 ? 'Karteikarte' : 'Karteikarten'}` : '🗂️ keine Karten gefunden';
+  if (!pet.talent) return '';
+  const char = characterOn(pet);
+  const parts = [];
+  const c = char ? characterInfo(pet, mem, ctx) : '';
+  if (c) parts.push(c);
+  // Faehigkeiten, die nicht schon in der Charakter-Info stecken (fremde – oder alle, wenn der Charakter aus ist)
+  for (const id of abilitiesOf(pet)) {
+    if (char && ownVoice(pet, id) && !(id === 'study' && pet.kind === 'nook' && pet.species !== 'owl')) continue;
+    const a = abilityInfo(id, pet, mem, ctx);
+    if (a && !parts.includes(a)) parts.push(a);
   }
+  return parts.slice(0, 3).join(' · ');
+}
+const batteryInfo = (b) => (b && typeof b.level === 'number' ? `🔋 ${Math.round(b.level * 100)} %${b.charging ? ' ⚡' : ''}` : '🔌 kein Akku – volle Energie');
+const cardsInfo = (ctx) => { const n = ctx.cards ? ctx.cards.length : 0; return n ? `🗂️ ${n} ${n === 1 ? 'Karteikarte' : 'Karteikarten'}` : '🗂️ keine Karten gefunden'; };
+function weatherInfo(pet, ctx) {
+  const look = weatherLook(pet.talent.place && ctx.weather ? ctx.weather[pet.talent.place.toLowerCase()] : null);
+  return look ? `${SKY[look.sky]}${look.windy ? ', windig' : ''}${look.cold ? ', kalt' : ''}` : '🌦️ Ort fürs Wetter eintragen';
+}
+const clockInfo = (mem, ctx) => `⏰ ${ctx.now.getHours()}:${String(ctx.now.getMinutes()).padStart(2, '0')}${mem.lockDay === dayOf(ctx.now) && mem.lockTotal ? ` · 🔒 ${fmtClock(mem.lockTotal)} gesperrt` : ''}`;
+const todayCount = (mem, ctx, id) => (mem.day === dayOf(ctx.now) && mem.ab && mem.ab[id] ? mem.ab[id].count || 0 : 0);
+
+// Info einer einzelnen Faehigkeit (fuer Pets, die sie von einem anderen Tier haben)
+function abilityInfo(id, pet, mem, ctx) {
+  switch (id) {
+    case 'water': return `🥛 ${mem.glasses || 0} ${mem.glasses === 1 ? 'Glas' : 'Gläser'}`;
+    case 'battery': return batteryInfo(ctx.battery);
+    case 'tasks': return `🎉 ${mem.winsDay === dayOf(ctx.now) ? mem.wins || 0 : 0} geschafft`;
+    case 'sysreport': return ctx.sys ? `💻 RAM ${ctx.sys.ram} %` : '';
+    case 'weather': return weatherInfo(pet, ctx);
+    case 'clock': return clockInfo(mem, ctx);
+    case 'study': return pet.kind === 'nook' ? cardsInfo(ctx) : '';
+    case 'focus': return mem.focusMin ? `🎯 ${mem.focusMin} Min Fokus` : '';
+    case 'eyes': { const n = todayCount(mem, ctx, 'eyes'); return n ? `👀 ${n} Augenpausen` : ''; }
+    default: return '';
+  }
+}
+
+// Info des Charakters (Laune, Mut, Mond …) – mit den Werten seiner eigenen Faehigkeiten
+function characterInfo(pet, mem, ctx) {
+  if (pet.species === 'owl' && pet.kind === 'nook' && hasAbility(pet, 'study')) return cardsInfo(ctx);
   if (!companionMode(pet)) return '';
-  const b = ctx.battery;
-  const w = pet.talent.place && ctx.weather && ctx.weather[pet.talent.place.toLowerCase()];
-  const hh = `${ctx.now.getHours()}:${String(ctx.now.getMinutes()).padStart(2, '0')}`;
   switch (pet.species) {
     case 'ghost': return `👻 Mut: ${Math.min(100, 3 + (mem.pets || 0) * 7)} %`;
     case 'cat': {
@@ -510,15 +638,12 @@ function companionInfo(pet, mem, ctx) {
     case 'owl': return `📚 ${mem.facts || 0} Fakten heute`;
     case 'frog': return `😂 ${mem.jokes || 0} Witze · 🪰 ${mem.flies || 0} gefangen`;
     case 'penguin': return `🫧 Atem-Pausen heute: ${mem.breaths || 0}`;
-    case 'bunny': return `⏰ ${hh}${mem.lockDay === dayOf(ctx.now) && mem.lockTotal ? ` · 🔒 ${fmtClock(mem.lockTotal)} gesperrt` : ''}`;
-    case 'panda': return `👀 Augenpausen heute: ${mem.day === dayOf(ctx.now) ? mem.count || 0 : 0}`;
+    case 'bunny': return clockInfo(mem, ctx);
+    case 'panda': return `👀 Augenpausen heute: ${todayCount(mem, ctx, 'eyes')}`;
     case 'axolotl': return `🎉 heute geschafft: ${mem.winsDay === dayOf(ctx.now) ? mem.wins || 0 : 0} · Klick = erledigt`;
-    case 'dragon': return b && typeof b.level === 'number' ? `🔋 ${Math.round(b.level * 100)} %${b.charging ? ' ⚡' : ''}` : '🔌 kein Akku – volle Energie';
-    case 'mushroom': {
-      const look = weatherLook(pet.talent.place && ctx.weather ? ctx.weather[pet.talent.place.toLowerCase()] : null);
-      return look ? `${SKY[look.sky]}${look.windy ? ', windig' : ''}${look.cold ? ', kalt' : ''}` : '🍄 Ort fürs Wetter eintragen';
-    }
-    case 'robot': return `${ctx.sys ? `RAM ${ctx.sys.ram} % · ` : ''}🎯 Fokus ${mem.focusMin || 0} Min`;
+    case 'dragon': return batteryInfo(ctx.battery);
+    case 'mushroom': return hasAbility(pet, 'weather') ? weatherInfo(pet, ctx) : `🌱 Garten: ${mem.garden || 0}`;
+    case 'robot': return `${ctx.sys && hasAbility(pet, 'sysreport') ? `RAM ${ctx.sys.ram} % · ` : ''}🎯 Fokus ${mem.focusMin || 0} Min`;
     default: return '';
   }
 }
@@ -546,5 +671,11 @@ const FOCUS_LINES = {
   stop: 'FOKUS BEENDET. GUTE ARBEIT, MENSCH. 🤖',
 };
 const TIMER_LINES = { set: (m) => `Okay! In ${m} Minuten sag ich Bescheid! Versprochen! ⏰🐰`, done: (m) => `ZEIT IST UM! ${m} Minuten sind vorbei! ⏰🐰` };
+// dieselben Saetze neutral, fuer Pets, die die Faehigkeit von einem anderen Tier haben
+const NEUTRAL_FOCUS = { start: 'Fokus-Zeit! 25 Minuten konzentriert arbeiten – ich pass auf. 🎯', rest: '25 Minuten geschafft! Jetzt 5 Minuten Pause. ☕', again: 'Pause vorbei. Noch eine Runde? Rechtsklick → Fokus starten. 🎯', stop: 'Fokus beendet. Gute Arbeit! 🎯' };
+const NEUTRAL_TIMER = { set: (m) => `Okay, in ${m} Minuten sag ich Bescheid. ⏰`, done: (m) => `Zeit ist um! ${m} Minuten sind vorbei. ⏰` };
+const focusLines = (pet) => (ownVoice(pet, 'focus') ? FOCUS_LINES : NEUTRAL_FOCUS);
+const timerLines = (pet) => (ownVoice(pet, 'clock') ? TIMER_LINES : NEUTRAL_TIMER);
+const breathSteps = (pet) => (ownVoice(pet, 'breath') ? BREATH : BREATH.map((b) => ({ ...b, text: b.text.replace(' 🐧', ' 🫧') })));
 
-module.exports = { lockLine, lottiPraise, weatherLook, weatherSay, fmtClock, COMPANION, FACTS, SCARED, companionDue, companionInfo, companionMode, moonOf, TALENTS, LINES, normalizeTalent, talentDue, JOKES, shortEvent, BREATH, FOCUS, FOCUS_LINES, TIMER_LINES, hhmm, weekOf };
+module.exports = { lockLine, lottiPraise, weatherLook, weatherSay, fmtClock, COMPANION, FACTS, SCARED, companionDue, companionInfo, companionMode, moonOf, TALENTS, LINES, normalizeTalent, talentDue, JOKES, shortEvent, BREATH, FOCUS, FOCUS_LINES, TIMER_LINES, hhmm, weekOf, ABILITIES, defaultAbilities, abilitiesOf, hasAbility, characterOn, ownVoice, cardLine, focusLines, timerLines, breathSteps };

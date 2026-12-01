@@ -24,7 +24,7 @@ test('Talente: jedes Tier hat eines, mit Charakter und Beschreibung', () => {
   assert.equal(normalizeTalent('fox', { endTime: '16:15' }).endTime, '16:15');
   assert.equal(normalizeTalent('ghost', {}).hideMeeting, true);
   assert.equal(normalizeTalent('cat', { enabled: false }).enabled, false);
-  assert.deepEqual(Object.keys(normalizeTalent('cat', { quatsch: 1 })), ['enabled']);
+  assert.deepEqual(Object.keys(normalizeTalent('cat', { quatsch: 1 })), ['enabled', 'character', 'abilities']);
 });
 
 test('Katze und Panda: erst nach genug Zeit am Stück, dann mit Pause', () => {
@@ -102,4 +102,32 @@ test('Claude-Code-Hook: eintragen, ohne Fremdes zu verlieren, und Meldungen lese
   assert.deepEqual(eventFromHook({ hook_event_name: 'Stop', cwd: 'C:\\Users\\x\\Projekt\\Pets' }), { app: 'claude-code', type: 'task-done', project: 'Pets' });
   assert.equal(eventFromHook({ hook_event_name: 'Notification', cwd: '/a/b', message: 'Claude needs your permission to use Bash' }).tool, 'Bash');
   assert.equal(eventFromHook({ hook_event_name: 'Notification', message: 'Claude is waiting for your input' }), null);
+});
+
+test('Fähigkeiten: pro Pet frei kombinierbar, Charakter extra schaltbar', () => {
+  const { ABILITIES, defaultAbilities, companionDue, companionInfo } = require('../src/talents');
+  // jedes Tier hat mindestens eine eigene Faehigkeit, jede Faehigkeit gehoert zu einem Tier
+  for (const sp of Object.keys(SPECIES)) assert.ok(defaultAbilities(sp).length, `${sp}: keine Fähigkeit`);
+  for (const [id, a] of Object.entries(ABILITIES)) assert.ok(SPECIES[a.owner] && a.title && a.desc, `${id}: unvollständig`);
+  // alte Daten: Talent an -> Faehigkeiten des Tiers + Charakter; aus -> nichts
+  assert.deepEqual(normalizeTalent('dragon', {}).abilities, ['battery', 'backup']);
+  assert.deepEqual(normalizeTalent('dragon', { enabled: false }), { enabled: false, character: false, abilities: [] });
+  // Beau mit Blubbs Trinken, Funkes Akku und Bips RAM – unbekannte Faehigkeiten fliegen raus
+  const t = normalizeTalent('beau', { character: true, abilities: ['card', 'water', 'battery', 'sysreport', 'quatsch', 'water'] });
+  assert.deepEqual(t.abilities, ['card', 'water', 'battery', 'sysreport']);
+  const beau = { ...createChosenPet('none', 'beau'), talent: t };
+  const water = talentDue(beau, {}, ctx(at(8, 30), { activeMin: 20 }), () => 0); // vor 9 Uhr, sonst kommt zuerst die Tageskarte
+  assert.ok(water && /Wasser/.test(water.text) && !/Blubb/.test(water.text), 'Trink-Erinnerung in neutraler Stimme');
+  assert.match(talentDue(beau, {}, ctx(at(12), { battery: { level: 0.15, charging: false } })).text, /15 %/);
+  assert.match(talentDue(beau, {}, ctx(at(12), { sys: { ram: 93, cpu: 20 } })).text, /93 %/);
+  assert.equal(talentDue({ ...beau, talent: normalizeTalent('beau', { abilities: ['sysreport'] }) }, {}, ctx(at(12), { activeMin: 15 })).action, 'sysreport', 'ab und zu ein Systembericht');
+  assert.match(companionInfo(beau, {}, ctx(at(12), { battery: { level: 0.5, charging: false }, sys: { ram: 60 } })), /🌙.*🔋 50 %/);
+  // Faehigkeit des eigenen Tiers ausgeschaltet: kommt nicht mehr
+  const blob = { ...createChosenPet('none', 'blob'), talent: normalizeTalent('blob', { abilities: [] }) };
+  assert.equal(talentDue(blob, {}, ctx(at(10), { activeMin: 80 })), null);
+  // Charakter aus: keine Sprueche mehr, Faehigkeiten laufen weiter
+  const quiet = { ...createChosenPet('none', 'dragon'), talent: normalizeTalent('dragon', { character: false, abilities: ['battery'] }) };
+  assert.equal(companionDue(quiet, { compAt: 1 }, ctx(at(10), { activeMin: 30 }), () => 0.9), null);
+  assert.ok(talentDue(quiet, {}, ctx(at(12), { battery: { level: 0.18, charging: false } })));
+  assert.equal(companionInfo(quiet, {}, ctx(at(12), { battery: { level: 0.5, charging: false } })), '🔋 50 %');
 });

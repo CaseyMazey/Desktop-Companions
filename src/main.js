@@ -10,7 +10,7 @@ const { displayKey, exportFile, importFile, userIsBack, dueShared, takePresetTim
 const { pickScene, pettedLine } = require('./dialogues');
 const { startBridge, PORT } = require('./bridge');
 const { settingsFile, hookJson, hasHook, installHook } = require('./claudehook');
-const { COMPANION, FACTS, lockLine, lottiPraise, weatherLook, TALENTS, LINES, moonOf, talentDue, companionDue, companionInfo, SCARED, shortEvent, BREATH, FOCUS, FOCUS_LINES, TIMER_LINES } = require('./talents');
+const { COMPANION, FACTS, lockLine, lottiPraise, weatherLook, TALENTS, moonOf, talentDue, companionDue, companionInfo, SCARED, shortEvent, FOCUS, ABILITIES, hasAbility, characterOn, ownVoice, cardLine, focusLines, timerLines, breathSteps } = require('./talents');
 const { loadNookCards } = require('./nookcards');
 const { startWatch } = require('./watch-win');
 const { Updater } = require('./updater');
@@ -470,7 +470,7 @@ let doneCount = 0;          // neu erledigte Auftraege seit dem letzten Takt (fu
 let battery = null;         // { level, charging } aus einem Drachen-Fenster
 const weather = {};         // ort -> { day, min, max, rain, code }
 const weatherBusy = new Set();
-const talentOn = (p, sp) => p.species === sp && p.talent && p.talent.enabled && !p.hidden;
+const abilityOn = (p, id) => hasAbility(p, id) && !p.hidden; // Faehigkeit eingeschaltet und Pet sichtbar
 
 function sampleActivity() {
   const idle = powerMonitor.getSystemIdleTime(); // Sekunden ohne Eingabe
@@ -509,7 +509,7 @@ function applyTalentAction(pet, action) {
 // Nooks Karteikarten fuer Huhu (nur lesend, hoechstens alle 30 Minuten neu, nur wenn eine Eule mit Nook da ist)
 let cardsCache = { at: 0, cards: [] };
 function nookCards() {
-  if (!state.pets.some((p) => p.species === 'owl' && p.kind === 'nook' && p.talent.enabled)) return [];
+  if (!state.pets.some((p) => p.kind === 'nook' && hasAbility(p, 'study'))) return [];
   if (Date.now() - cardsCache.at > 30 * 60000) {
     cardsCache.at = Date.now();
     try { cardsCache.cards = loadNookCards(path.join(app.getPath('appData'), 'Nook')); } catch (e) { log('[karteikarten]', e.message); cardsCache.cards = []; }
@@ -518,8 +518,8 @@ function nookCards() {
 }
 
 // ----- Charakter-Aktionen im Begleiter-Modus -----
-// Charakter-Aktionen laufen immer (auch mit verbundener App) – nur Talent aus, schlafend oder ausgeblendet stoppt sie
-const isCompanion = (p) => p.talent && p.talent.enabled && !p.hidden && !p.muted;
+// Charakter-Aktionen laufen immer (auch mit verbundener App) – nur Charakter aus, schlafend oder ausgeblendet stoppt sie
+const isCompanion = (p) => characterOn(p) && !p.hidden && !p.muted;
 const free = (p) => { const e = live.get(p.id); return e && !p.hidden && !e.inTalk && !e.dragging && !e.petting && !e.breath; };
 // naechstes freies Pet neben pet (gleiche Hoehe, hoechstens maxDx Pixel weg)
 function neighborOf(pet, maxDx = W * 1.2) {
@@ -661,6 +661,10 @@ function companionAction(pet, r) {
     case 'pompom': send(pet.id, 'pet:prop', { emoji: '🎉', ms: 4500 }); return;
     case 'sysreport': { // Bip: Systembericht mit echten Werten, gross auf dem Bildschirm
       const s = systemStats();
+      if (pet.species !== 'robot') {
+        say(pet.id, `📊 Systembericht: Arbeitsspeicher ${s.ram} % belegt, CPU ${s.cpu} %. ${s.ram >= 80 ? 'Ganz schön voll – vielleicht ein paar Tabs schließen?' : 'Alles im grünen Bereich.'}`, { mood: 'talk', ms: 8000 });
+        return;
+      }
       if (Math.random() < 0.6) {
         say(pet.id, `BIP. SYSTEMBERICHT: RAM ${s.ram} % BELEGT. CPU ${s.cpu} %. ${s.ram >= 80 ? 'LÜFTER: VERMUTLICH LAUT. EMPFEHLUNG: TABS SCHLIESSEN.' : 'ALLES IM GRÜNEN BEREICH.'} 🤖`, { mood: 'talk', ms: 8000 });
         screenShow(pet, 'RAM', `${s.ram}%`);
@@ -688,14 +692,14 @@ function onUnlocked() {
   const d = new Date();
   const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   for (const p of state.pets) {
-    if (p.species !== 'bunny' || !p.talent.enabled || p.hidden || p.muted || !live.has(p.id)) continue;
+    if (!abilityOn(p, 'clock') || p.muted || !live.has(p.id)) continue;
     const m = memOf(p);
     if (m.lockDay !== day) { m.lockDay = day; m.lockTotal = 0; }
     m.lockTotal += min;
     const total = m.lockTotal;
     whenUserIsBack(() => {
       if (!live.has(p.id)) return;
-      say(p.id, lockLine(min, total, how), { mood: 'alert', ms: 25000 }); // lang genug zum Lesen
+      say(p.id, lockLine(min, total, how, Math.random, ownVoice(p, 'clock')), { mood: 'alert', ms: 25000 }); // lang genug zum Lesen
       send(p.id, 'pet:prop', { emoji: '⏱️', ms: 25000 });
     });
   }
@@ -721,38 +725,48 @@ function e2update(pet) {
 
 // Klick auf ein Begleiter-Pet: Blubb zaehlt ein Glas, Beau zieht eine Karte, Bip zeigt den Systembericht
 // Mit verbundener App: die Klick-Aktionen des Charakters stehen im Rechtsklick-Menue
+const CLICK_ABILITIES = ['tasks', 'water', 'card', 'sysreport']; // Reihenfolge: was ein Klick ohne App macht
+const CLICK_LABEL = { tasks: '🎉 Aufgabe erledigt', water: '💧 Glas Wasser getrunken', card: '🎴 Tageskarte ziehen', sysreport: '📊 Systembericht' };
+const clickAbilities = (pet) => (pet.muted || pet.hidden ? [] : CLICK_ABILITIES.filter((id) => hasAbility(pet, id)));
 function characterMenu(pet) {
-  if (pet.kind === 'none' || !isCompanion(pet)) return [];
-  const label = { axolotl: '🎉 Aufgabe erledigt', blob: '💧 Glas Wasser getrunken', beau: '🎴 Tageskarte ziehen', robot: '📊 Systembericht' }[pet.species];
-  return label ? [{ label, click: () => companionClick(pet, true) }] : [];
+  const list = clickAbilities(pet);
+  // ohne App macht der Klick die erste – die weiteren (und mit App alle) stehen im Rechtsklick-Menue
+  return (pet.kind === 'none' ? list.slice(1) : list).map((id) => ({ label: CLICK_LABEL[id], click: () => abilityClick(pet, id) }));
 }
 
 // Ohne App per Klick; mit App ueber das Rechtsklick-Menue (force), damit der Klick die App oeffnen kann
-function companionClick(pet, force = false) {
-  if (!isCompanion(pet) || (!force && pet.kind !== 'none')) return false;
+function companionClick(pet) {
+  if (pet.kind !== 'none') return false;
+  const id = clickAbilities(pet)[0];
+  return id ? abilityClick(pet, id) : false;
+}
+function abilityClick(pet, id) {
   const mem = memOf(pet);
-  if (pet.species === 'blob') {
+  if (id === 'water') {
     mem.glasses = (mem.glasses || 0) + 1;
-    say(pet.id, `GLUCK GLUCK! Glas Nummer ${mem.glasses} heute! Du bist GROSSARTIG! 💧💚`, { mood: 'happy', ms: 5000 });
-    send(pet.id, 'pet:fx', { name: 'split', ms: 1600 });
+    if (ownVoice(pet, 'water')) {
+      say(pet.id, `GLUCK GLUCK! Glas Nummer ${mem.glasses} heute! Du bist GROSSARTIG! 💧💚`, { mood: 'happy', ms: 5000 });
+      send(pet.id, 'pet:fx', { name: 'split', ms: 1600 });
+    } else say(pet.id, `Glas Nummer ${mem.glasses} heute – sehr gut! 💧`, { mood: 'happy', ms: 4500 });
     send(pet.id, 'pet:prop', { emoji: '🥛', ms: 5000 });
     cheer('Getrunken! Ich bin so stolz auf dich! 🩷💧', pet.id);
     return true;
   }
-  if (pet.species === 'beau') {
+  if (id === 'card') {
     const day = new Date().toDateString();
-    if (mem.cardDay === day) { say(pet.id, 'Mrrp. Die nächste Karte gibt’s morgen. Der Hut braucht Ruhe. 🎩', { mood: 'talk', ms: 4000 }); return true; }
+    const own = ownVoice(pet, 'card');
+    if (mem.cardDay === day) { say(pet.id, own ? 'Mrrp. Die nächste Karte gibt’s morgen. Der Hut braucht Ruhe. 🎩' : 'Die nächste Karte gibt’s morgen. 🎴', { mood: 'talk', ms: 4000 }); return true; }
     mem.cardDay = day;
-    say(pet.id, LINES.beau[Math.floor(Math.random() * LINES.beau.length)], { mood: 'greet', ms: 9000 });
+    say(pet.id, cardLine(pet), { mood: own ? 'greet' : 'happy', ms: 9000 });
     return true;
   }
-  if (pet.species === 'robot') { companionAction(pet, { action: 'sysreport' }); return true; }
-  if (pet.species === 'axolotl') {
+  if (id === 'sysreport') { companionAction(pet, { action: 'sysreport' }); return true; }
+  if (id === 'tasks') {
     const d = new Date();
     const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
     if (mem.winsDay !== day) { mem.winsDay = day; mem.wins = 0; }
     mem.wins = (mem.wins || 0) + 1;
-    say(pet.id, lottiPraise(mem.wins), { mood: 'happy', ms: 5000 });
+    say(pet.id, ownVoice(pet, 'tasks') ? lottiPraise(mem.wins) : `Erledigt! Das ist Nummer ${mem.wins} heute. 🎉`, { mood: 'happy', ms: 5000 });
     send(pet.id, 'pet:prop', { emoji: mem.wins >= 10 ? '🎊' : '🎉', ms: 4500 });
     if (mem.wins >= 5) send(pet.id, 'pet:fx', { name: 'roll', ms: 1100 }); // ab 5 vor Freude ein Purzelbaum
     e2update(pet);
@@ -796,10 +810,10 @@ function talentTick() {
   sampleActivity();
   const today = new Date().toDateString();
   for (const p of state.pets) {
-    const place = talentOn(p, 'mushroom') && p.talent.place; // Wetter nur noch fuer Pilzi (Wetter-Pilz)
+    const place = abilityOn(p, 'weather') && p.talent.place; // Wetter nur fuer Pets mit der Faehigkeit Wetter
     if (place && (!weather[place.toLowerCase()] || weather[place.toLowerCase()].day !== today)) fetchWeather(place);
   }
-  const ctx = { now: new Date(), activeMin: (Date.now() - activity.activeSince) / 60000, away: activity.away, backFromBreak: activity.backFromBreak, missed: missed.slice(), done: doneCount, battery, weather, cards: nookCards(), sys: state.pets.some((p) => p.species === 'robot' && isCompanion(p)) ? systemStats() : null };
+  const ctx = { now: new Date(), activeMin: (Date.now() - activity.activeSince) / 60000, away: activity.away, backFromBreak: activity.backFromBreak, missed: missed.slice(), done: doneCount, battery, weather, cards: nookCards(), sys: state.pets.some((p) => abilityOn(p, 'sysreport')) ? systemStats() : null };
   // Nicht alle auf einmal: pro Takt meldet sich hoechstens EIN Pet von selbst (in zufaelliger Reihenfolge),
   // Begleiter-Sprueche zusaetzlich mit mindestens 2 Minuten Abstand. Meldungen von Apps und Reaktionen
   // (Streicheln, Klicks, Erschrecken) sind davon nicht betroffen.
@@ -812,7 +826,7 @@ function talentTick() {
     // Info am Namensschild (Begleiter-Modus, Huhu mit Nook) aktuell halten
     // Pilzi: Aussehen passend zum Wetter seines Orts (Sonnenbrille, Pilzfreund, klein im Wind, Schnee, Schal)
     if (pet.species === 'mushroom') {
-      const look = pet.talent.enabled && pet.talent.place ? weatherLook(weather[pet.talent.place.toLowerCase()]) : null;
+      const look = hasAbility(pet, 'weather') && pet.talent.place ? weatherLook(weather[pet.talent.place.toLowerCase()]) : null;
       const key = JSON.stringify(look);
       if (key !== e.lastLook) { e.lastLook = key; send(pet.id, 'pet:weather', look); }
     }
@@ -859,11 +873,11 @@ function startFocus(pet, phase = 'work') {
   const endsAt = Date.now() + mins * 60000;
   e.timer = { kind: 'focus', phase, endsAt, label: phase === 'work' ? 'Fokus' : 'Pause' };
   e.timer.handle = setTimeout(() => {
-    if (phase === 'work') { e.tmem = e.tmem || {}; e.tmem.focusMin = (e.tmem.focusMin || 0) + FOCUS.work; say(pet.id, FOCUS_LINES.rest, { mood: 'happy', ms: 12000 }); cheer(`${pet.name} hat 25 Minuten Fokus geschafft – und DU auch! 🎉`); startFocus(pet, 'rest'); }
-    else { clearTimer(e); showTimer(pet.id, null); say(pet.id, FOCUS_LINES.again, { mood: 'alert', ms: 12000 }); }
+    if (phase === 'work') { e.tmem = e.tmem || {}; e.tmem.focusMin = (e.tmem.focusMin || 0) + FOCUS.work; say(pet.id, focusLines(pet).rest, { mood: 'happy', ms: 12000 }); cheer(`${pet.name} hat 25 Minuten Fokus geschafft – und DU auch! 🎉`); startFocus(pet, 'rest'); }
+    else { clearTimer(e); showTimer(pet.id, null); say(pet.id, focusLines(pet).again, { mood: 'alert', ms: 12000 }); }
   }, mins * 60000);
   showTimer(pet.id, e.timer);
-  if (phase === 'work') say(pet.id, FOCUS_LINES.start, { mood: 'happy', ms: 6000 });
+  if (phase === 'work') say(pet.id, focusLines(pet).start, { mood: 'happy', ms: 6000 });
 }
 function stopTimer(pet, line) {
   const e = live.get(pet.id);
@@ -877,9 +891,9 @@ function startReminderTimer(pet, mins) {
   if (!e) return;
   clearTimer(e);
   e.timer = { kind: 'remind', endsAt: Date.now() + mins * 60000, label: `${mins} Min` };
-  e.timer.handle = setTimeout(() => { clearTimer(e); showTimer(pet.id, null); say(pet.id, TIMER_LINES.done(mins), { mood: 'alert', ms: 30000 }); }, mins * 60000);
+  e.timer.handle = setTimeout(() => { clearTimer(e); showTimer(pet.id, null); say(pet.id, timerLines(pet).done(mins), { mood: 'alert', ms: 30000 }); }, mins * 60000);
   showTimer(pet.id, e.timer);
-  say(pet.id, TIMER_LINES.set(mins), { mood: 'happy', ms: 4000 });
+  say(pet.id, timerLines(pet).set(mins), { mood: 'happy', ms: 4000 });
 }
 async function breathe(pet) {
   const e = live.get(pet.id);
@@ -887,7 +901,7 @@ async function breathe(pet) {
   e.breath = true;
   stopWalk(pet.id);
   try {
-    for (const step of BREATH) {
+    for (const step of breathSteps(pet)) {
       if (!live.has(pet.id) || !e.breath) break;
       say(pet.id, step.text, { mood: 'talk', ms: step.ms });
       send(pet.id, 'pet:mood', { mood: step.mood, ms: step.ms });
@@ -898,16 +912,18 @@ async function breathe(pet) {
 }
 // Rechtsklick-Eintraege je Talent
 function talentMenu(pet) {
-  if (!pet.talent || !pet.talent.enabled) return [];
+  if (!pet.talent) return [];
   const e = live.get(pet.id);
   const t = e && e.timer;
-  if (pet.species === 'robot') return t && t.kind === 'focus' ? [{ label: '⏹ Fokus beenden', click: () => stopTimer(pet, FOCUS_LINES.stop) }] : [{ label: '🤖 Fokus starten (25 + 5 Min)', click: () => startFocus(pet) }];
-  if (pet.species === 'bunny') {
+  const out = [];
+  if (hasAbility(pet, 'focus')) out.push(t && t.kind === 'focus' ? { label: '⏹ Fokus beenden', click: () => stopTimer(pet, focusLines(pet).stop) } : { label: `${pet.species === 'robot' ? '🤖' : '🎯'} Fokus starten (25 + 5 Min)`, click: () => startFocus(pet) });
+  if (hasAbility(pet, 'clock')) {
     const items = [5, 10, 15, 30, 60].map((m) => ({ label: `in ${m} Minuten`, click: () => startReminderTimer(pet, m) }));
-    return [{ label: '⏰ Erinnere mich …', submenu: items }, ...(t ? [{ label: '⏹ Timer abbrechen', click: () => stopTimer(pet, 'Okay, Timer gestoppt! Puh. 🐰') }] : [])];
+    out.push({ label: '⏰ Erinnere mich …', submenu: items });
+    if (t && t.kind === 'remind') out.push({ label: '⏹ Timer abbrechen', click: () => stopTimer(pet, ownVoice(pet, 'clock') ? 'Okay, Timer gestoppt! Puh. 🐰' : 'Timer gestoppt. ⏰') });
   }
-  if (pet.species === 'penguin') return e && e.breath ? [{ label: '⏹ Atem-Pause beenden', click: () => { e.breath = false; } }] : [{ label: '🫧 Atem-Pause (1 Minute)', click: () => breathe(pet) }];
-  return [];
+  if (hasAbility(pet, 'breath')) out.push(e && e.breath ? { label: '⏹ Atem-Pause beenden', click: () => { e.breath = false; } } : { label: '🫧 Atem-Pause (1 Minute)', click: () => breathe(pet) });
+  return out;
 }
 
 // ----- Buh: Diskret (Meeting/Vollbild -> alle Pets verstecken) -----
@@ -928,7 +944,7 @@ function applyVisibility() {
 }
 function onWatch(s) {
   watchState = s;
-  const ghosts = state.pets.filter((p) => talentOn(p, 'ghost'));
+  const ghosts = state.pets.filter((p) => abilityOn(p, 'discreet'));
   // Meeting (Mikrofon/Kamera): ALLE Pets verstecken (Entscheidung 2026-11-19)
   const meeting = ghosts.some((g) => g.talent.hideMeeting && (s.mic || s.cam));
   // Vollbild: nur den Monitor, auf dem es laeuft (das Rechteck kommt in Bildschirm-Pixeln, Electron rechnet in DIP)
@@ -949,12 +965,12 @@ function onWatch(s) {
   // Buh meldet sich nur nach einem Meeting zurueck – und hoechstens alle 15 Minuten
   if (meetingEnded && !hidden && ghosts[0] && Date.now() - backLineAt > 15 * 60000) {
     backLineAt = Date.now();
-    setTimeout(() => say(ghosts[0].id, 'Psst … ist das Meeting vorbei? Wir sind wieder da. 👻', { mood: 'talk', ms: 4000 }), 600);
+    setTimeout(() => say(ghosts[0].id, ownVoice(ghosts[0], 'discreet') ? 'Psst … ist das Meeting vorbei? Wir sind wieder da. 👻' : 'Meeting vorbei? Wir sind wieder da. 👋', { mood: 'talk', ms: 4000 }), 600);
   }
 }
 // Waechter nur laufen lassen, solange ein Buh mit Talent da ist
 function updateWatch() {
-  const need = state.pets.some((p) => talentOn(p, 'ghost') && (p.talent.hideMeeting || p.talent.hideFullscreen));
+  const need = state.pets.some((p) => abilityOn(p, 'discreet') && (p.talent.hideMeeting || p.talent.hideFullscreen));
   if (need && !stopWatch && !SMOKE) stopWatch = startWatch(onWatch, log);
   if (!need && stopWatch) { stopWatch(); stopWatch = null; if (autoHidden || fullDisplayId != null) { autoHidden = false; fullDisplayId = null; applyVisibility(); } }
 }
@@ -1034,6 +1050,7 @@ function settingsPayload() {
     species: Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.label])),
     speciesColors: Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.color])),
     talents: TALENTS,
+    abilities: ABILITIES, // alle Faehigkeiten (owner = Tier, dem sie von Haus aus gehoert)
     // eine typische Zeile je Tier fuer den Steckbrief (so klingt es)
     samples: Object.fromEntries(Object.keys(SPECIES).map((sp) => [sp, sp === 'owl' ? FACTS[0] : (COMPANION[sp] || [])[0] || ''])),
     companion: COMPANION, // die ~20 Standard-Sprueche je Tier (fuer "Eigene Sprueche")
@@ -1057,7 +1074,7 @@ ipcMain.handle('settings:save-pet', (_e, data) => {
   if (old.wander && !pet.wander && live.get(pet.id)) pet.homeX = posOf(pet.id)[0];
   state.pets[state.pets.indexOf(old)] = pet;
   // anderes Tier oder Talent aus: laufenden Timer (Fokus, Erinnerung) beenden
-  if (old.species !== pet.species || !pet.talent.enabled) { const e = live.get(pet.id); if (e && e.timer) { clearTimer(e); showTimer(pet.id, null); } }
+  { const e = live.get(pet.id); if (e && e.timer && !hasAbility(pet, e.timer.kind === 'focus' ? 'focus' : 'clock')) { clearTimer(e); showTimer(pet.id, null); } }
   save();
   refreshPet(pet);
   updateTray();
@@ -1478,10 +1495,22 @@ async function runSmoke() {
   await sleep(3200);
   report.charaktere.hoppel = await bubble(hoppel);
   report.charaktere.lotti = await bubble(lotti);
-  openSettings();
+  // eigene Zusammenstellung: Beau mit Blubbs Trinken, Funkes Akku und Bips Systembericht, Charakter aus
+  const mix = addChosenPet({ kind: 'none', species: 'beau', name: 'Mix' });
+  Object.assign(mix, normalizePet({ ...mix, talent: { character: false, abilities: ['water', 'battery', 'sysreport'] } }));
+  placeWin(mix.id, a.x + 700, a.y + 1000);
+  await sleep(1200);
+  live.get(mix.id).busyUntil = 0;
+  companionClick(mix);
+  await sleep(600);
+  report.faehigkeiten = { klick: await bubble(mix), menue: characterMenu(mix).map((m) => m.label), info: companionInfo(mix, memOf(mix), { now: new Date(), activeMin: 0, battery: { level: 0.42, charging: false }, weather, cards: [], sys: { ram: 61, cpu: 9 } }) };
+  openSettings(mix.id);
   await sleep(1800);
   const img = await settingsWin.webContents.capturePage();
   fs.writeFileSync(path.join(out, '3-einstellungen.png'), img.toPNG());
+  await settingsWin.webContents.executeJavaScript("document.getElementById('t-own')?.closest('.tile').scrollIntoView()");
+  await sleep(400);
+  fs.writeFileSync(path.join(out, '4-faehigkeiten.png'), (await settingsWin.webContents.capturePage()).toPNG());
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   log('[smoke]', JSON.stringify(report));
   app.exit(0);

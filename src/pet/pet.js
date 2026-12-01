@@ -35,13 +35,16 @@ function applyPet(p) {
   showName();
   mood = p.muted ? 'sleep' : 'idle';
   if (!moodTimer) setMood(mood);
-  const on = (sp) => p.species === sp && p.talent && p.talent.enabled;
-  petEl.classList.toggle('shy', on('ghost'));   // Buh wird durchsichtig, wenn die Maus kommt
+  petEl.classList.toggle('shy', hasAbility(p, 'discreet')); // Diskret: wird durchsichtig, wenn die Maus kommt
   updateNight();
-  if (on('dragon')) watchBattery();              // Drache: Akku im Blick
+  if (hasAbility(p, 'battery') || (p.species === 'dragon' && characterOn(p))) watchBattery(); // Akku im Blick
   if (p.species !== 'mushroom') showGarden(0);
   if (p.species === 'panda') pandaWake();
 }
+
+// Faehigkeiten und Charakter (wie in talents.js; alte Daten ohne Liste: Talent an = alles an)
+const hasAbility = (p, id) => !!(p && p.talent && Array.isArray(p.talent.abilities) && p.talent.abilities.includes(id));
+const characterOn = (p) => !!(p && p.talent && (typeof p.talent.character === 'boolean' ? p.talent.character : p.talent.enabled !== false));
 
 // Namensschild beim Drueberfahren: Name, im Begleiter-Modus mit Info (z. B. "Funke · 🔋 78 %")
 let info = '';
@@ -54,7 +57,7 @@ function showName() {
 // Eule: nachts (22–6 Uhr) grosse Augen
 function updateNight() {
   const h = new Date().getHours();
-  petEl.classList.toggle('night', !!(pet && pet.species === 'owl' && pet.talent && pet.talent.enabled && (h >= 22 || h < 6)));
+  petEl.classList.toggle('night', !!(pet && pet.species === 'owl' && characterOn(pet) && (h >= 22 || h < 6)));
 }
 setInterval(updateNight, 60000);
 // Drache: Akku melden (Chromium kennt den Laptop-Akku; ohne Akku passiert nichts)
@@ -123,7 +126,7 @@ function fx({ name, ms = 1500 } = {}) {
 }
 
 // ---------- Charakter-Verhalten direkt im Fenster (nur Begleiter-Modus) ----------
-const companion = () => !!(pet && pet.kind === 'none' && pet.talent && pet.talent.enabled && !pet.muted);
+const companion = () => !!(pet && pet.kind === 'none' && characterOn(pet) && !pet.muted);
 let localSaidAt = {};
 function localSay(key, text, gapMs) {
   const now = Date.now();

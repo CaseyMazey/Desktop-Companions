@@ -47,7 +47,7 @@
           <dt>Charakter</dt><dd><input id="p-character" class="inline-edit" maxlength="200" aria-label="Charakter"></dd>
           <dt>Mag</dt><dd><input id="p-likes" class="inline-edit" maxlength="200" aria-label="Mag"></dd>
           <dt>Mag nicht</dt><dd><input id="p-dislikes" class="inline-edit" maxlength="200" aria-label="Mag nicht"></dd>
-          <dt>Talent</dt><dd><strong id="p-talent"></strong> – <span id="p-talent-what"></span></dd>
+          <dt>Fähigkeiten</dt><dd><strong id="p-talent"></strong> – <span id="p-talent-what"></span></dd>
           <dt>Dabei seit</dt><dd id="p-created"></dd>
         </dl>
         <p class="hint">Charakter, Mag und Mag nicht kannst du direkt ändern – leer lassen = wie das Tier normalerweise ist.</p>
@@ -82,19 +82,21 @@
 
     <div class="pet-tiles">
       <section class="tile" id="talent-box">
-        <h3>⭐ Talent · <span id="t-title"></span></h3>
-        <dl class="help">
-          <dt>Was <span class="pet-name"></span> für dich tut</dt><dd id="t-what"></dd>
-          <dt>Wann</dt><dd id="t-when"></dd>
-          <dt>Du kannst</dt><dd id="t-you"></dd>
-        </dl>
-        <label class="check"><input type="checkbox" id="t-enabled"> Talent eingeschaltet</label>
-        <div class="row" id="t-options"></div>
+        <h3>⭐ Fähigkeiten</h3>
+        <p class="hint">Was <span class="pet-name"></span> für dich tut. Vorausgewählt sind die Fähigkeiten, die zu <span id="t-animal"></span> gehören – schalte aus, was du nicht brauchst, oder nimm Fähigkeiten anderer Pets dazu.</p>
+        <div class="abilities" id="t-own"></div>
+        <details class="abilities-more" id="t-more-box">
+          <summary>➕ Fähigkeiten anderer Pets dazunehmen <span class="hint" id="t-more-count"></span></summary>
+          <div class="abilities" id="t-more"></div>
+        </details>
+        <p class="hint" id="p-click"></p>
+        <button id="t-reset" type="button" class="small">Standard für dieses Tier wiederherstellen</button>
       </section>
       <section class="tile" id="p-comp">
-        <h3>✨ Charakter-Extras</h3>
+        <h3>✨ Charakter</h3>
+        <label class="check"><input type="checkbox" id="t-character"> Charakter an</label>
+        <p class="hint">Sprüche, Eigenheiten und die Info am Namensschild. Aus = <span class="pet-name"></span> meldet sich nur noch für die eingeschalteten Fähigkeiten.</p>
         <p id="t-companion"></p>
-        <p class="hint" id="p-click"></p>
       </section>
       <section class="tile">
         <h3>🎨 Aussehen &amp; Verhalten</h3>

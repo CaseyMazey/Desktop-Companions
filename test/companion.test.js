@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { companionDue, companionInfo, COMPANION, FACTS, SCARED, TALENTS, normalizeTalent, moonOf, lockLine, lottiPraise, weatherLook } = require('../src/talents');
+const { talentDue, companionDue, companionInfo, COMPANION, FACTS, SCARED, TALENTS, normalizeTalent, moonOf, lockLine, lottiPraise, weatherLook } = require('../src/talents');
 const { SPECIES } = require('../src/presets');
 const { createChosenPet } = require('../src/logic');
 const { snappyDecompress, cardsFromSubjects, readValue, decodeLocalStorage, loadNookCards } = require('../src/nookcards');
@@ -81,9 +81,9 @@ test('Charakter-Momente mit echtem Bezug', () => {
   assert.match(lottiPraise(12, () => 0), /12 AUFGABEN.*LEGENDE/);
   // Pilzi: Wetter seines Orts – Sonne = Sonnenbrille, Regen = Freund, Wind = klein, Schnee, Kaelte
   const wx = (w) => ctx(at(9), { weather: { berlin: w } });
-  assert.match(companionDue(pet('none', 'mushroom', { place: 'Berlin' }), {}, wx({ min: 12, max: 22, rain: 0, code: 0, wind: 10 })).text, /Sonnenbrille/);
-  assert.match(companionDue(pet('none', 'mushroom', { place: 'Berlin' }), {}, wx({ min: 6, max: 9, rain: 90, code: 63, wind: 10 })).text, /Pilzfreund/);
-  assert.doesNotMatch((companionDue(pet('none', 'mushroom'), {}, wx({ min: 6, max: 9, rain: 90, code: 63 }), () => 0.9) || {}).text || '', /Pilzfreund/, 'ohne Ort kein Wetter');
+  assert.match(talentDue(pet('none', 'mushroom', { place: 'Berlin' }), {}, wx({ min: 12, max: 22, rain: 0, code: 0, wind: 10 })).text, /Sonnenbrille/);
+  assert.match(talentDue(pet('none', 'mushroom', { place: 'Berlin' }), {}, wx({ min: 6, max: 9, rain: 90, code: 63, wind: 10 })).text, /Pilzfreund/);
+  assert.equal(talentDue(pet('none', 'mushroom'), {}, wx({ min: 6, max: 9, rain: 90, code: 63 }), () => 0.9), null, 'ohne Ort kein Wetter');
   assert.deepEqual(weatherLook({ min: 2, max: 9, rain: 10, code: 3, wind: 45 }), { sky: 'cloud', windy: true, cold: false, hot: false });
   assert.equal(weatherLook({ min: -4, max: 1, rain: 70, code: 73, wind: 5 }).sky, 'snow');
   assert.equal(weatherLook({ min: -4, max: 1, rain: 0, code: 1, wind: 5 }).cold, true);
