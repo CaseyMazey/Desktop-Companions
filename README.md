@@ -8,9 +8,9 @@
 <em>Immer da. Nie im Weg.</em></p>
 
 <p align="center">
-  <a href="https://github.com/CaseyMazey/Desktop-Companions/releases/latest/download/Desktop-Companions-Setup.exe"><img src="https://img.shields.io/badge/Windows-Download-8b7cf6?style=for-the-badge&logo=windows&logoColor=white" alt="Download für Windows"></a>
-  <a href="#macos"><img src="https://img.shields.io/badge/macOS-Download-8b7cf6?style=for-the-badge&logo=apple&logoColor=white" alt="Download für macOS"></a>
-  <a href="#linux"><img src="https://img.shields.io/badge/Linux-Download-8b7cf6?style=for-the-badge&logo=linux&logoColor=white" alt="Download für Linux"></a>
+  <a href="https://github.com/CaseyMazey/Desktop-Companions/releases/latest/download/Desktop-Companions-Setup.exe"><img src="https://img.shields.io/badge/Windows-Download%20v0.13.0-8b7cf6?style=for-the-badge&logo=windows&logoColor=white" alt="Download für Windows"></a>
+  <a href="#macos--version-0121"><img src="https://img.shields.io/badge/macOS-Download%20v0.12.1-8b7cf6?style=for-the-badge&logo=apple&logoColor=white" alt="Download für macOS"></a>
+  <a href="#linux--version-0130"><img src="https://img.shields.io/badge/Linux-Download%20v0.13.0-8b7cf6?style=for-the-badge&logo=linux&logoColor=white" alt="Download für Linux"></a>
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@ Du vergisst beim Arbeiten, deinen Ausbildungsnachweis zu schreiben, Wasser zu tr
 
 Desktop Companions gibt es kostenlos für Windows, macOS und Linux, direkt hier von GitHub.
 
-### Windows
+### Windows · Version 0.13.0
 
 1. **[Desktop-Companions-Setup.exe herunterladen](https://github.com/CaseyMazey/Desktop-Companions/releases/latest/download/Desktop-Companions-Setup.exe)** (Windows 10/11).
 2. Die Datei ausführen. Desktop Companions installiert sich für deinen Benutzer, ohne Admin-Rechte, mit Verknüpfung auf dem Desktop und im Startmenü, und startet gleich.
@@ -47,11 +47,13 @@ Desktop Companions gibt es kostenlos für Windows, macOS und Linux, direkt hier 
 
 **Updates kommen automatisch** (ab Version 0.4.0): Desktop Companions lädt neue Versionen im Hintergrund und fragt, ob es gleich neu starten soll, sonst wird beim Beenden installiert. Von Hand: Tray → *Nach Updates suchen*. Deine Pets bleiben erhalten. Wer noch die alte App „Pets“ oder eine Version vor 0.4.0 hat, installiert einmal von Hand neu; der Installer ersetzt die alte App, und deine Pets ziehen mit um.
 
-### macOS
+### macOS · Version 0.12.1
+
+> Version 0.13.0 für macOS folgt – der Mac-Build hat bei GitHub nicht geklappt. Bis dahin bekommst du hier 0.12.1.
 
 1. Herunterladen, passend zu deinem Mac (Apfel-Menü → Über diesen Mac):
-   - **[Apple Silicon (M1, M2, M3 …)](https://github.com/CaseyMazey/Desktop-Companions/releases/latest/download/Desktop-Companions-mac-arm64.dmg)**
-   - **[Intel](https://github.com/CaseyMazey/Desktop-Companions/releases/latest/download/Desktop-Companions-mac-x64.dmg)**
+   - **[Apple Silicon (M1, M2, M3 …)](https://github.com/CaseyMazey/Desktop-Companions/releases/download/v0.12.1/Desktop-Companions-mac-arm64.dmg)**
+   - **[Intel](https://github.com/CaseyMazey/Desktop-Companions/releases/download/v0.12.1/Desktop-Companions-mac-x64.dmg)**
 2. Die `.dmg` öffnen und **Desktop Companions in den Ordner „Programme“ ziehen**.
 3. **Beim ersten Öffnen** blockiert macOS die App, weil sie nicht über ein kostenpflichtiges Apple-Entwicklerkonto signiert ist:
    - **Rechtsklick** auf Desktop Companions → **Öffnen** → **Öffnen**.
@@ -60,7 +62,7 @@ Desktop Companions gibt es kostenlos für Windows, macOS und Linux, direkt hier 
 
 Desktop Companions erscheint unter macOS nicht im Dock, sondern als Symbol in der Menüleiste.
 
-### Linux
+### Linux · Version 0.13.0
 
 - **Debian, Ubuntu, Mint …:** **[Desktop-Companions-linux-amd64.deb](https://github.com/CaseyMazey/Desktop-Companions/releases/latest/download/Desktop-Companions-linux-amd64.deb)** herunterladen und installieren:
   ```bash
