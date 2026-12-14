@@ -940,6 +940,7 @@ function displayIdOf(id) {
 const hiddenByFullscreen = (id) => fullDisplayId != null && displayIdOf(id) === fullDisplayId;
 function applyVisibility() {
   for (const [id, e] of live) (allHidden() || petById(id)?.hidden || hiddenByFullscreen(id)) ? e.win.hide() : e.win.showInactive();
+  setTimeout(keepOnTop, 200);
   updateTray();
 }
 function onWatch(s) {
@@ -1309,6 +1310,17 @@ function rebuildAll() {
   save();
   log('[monitore] Pet-Fenster neu aufgebaut:', screen.getAllDisplays().map((d) => `${d.bounds.width}x${d.bounds.height}@${d.scaleFactor}`).join(', '));
 }
+// Immer ganz oben: Windows behaelt bei Topmost-Fenstern zwar das Flag, schiebt sie aber manchmal trotzdem unter
+// normale Fenster (z. B. nach Sperren, Ruhezustand, Vollbild oder wenn sich andere Apps nach vorn draengeln).
+// Deshalb regelmaessig neu einreihen – aus und wieder an setzt den Platz zuverlaessig neu, ohne Fokus zu nehmen.
+function keepOnTop() {
+  for (const e of live.values()) {
+    const w = e.win;
+    if (w.isDestroyed() || !w.isVisible() || e.dragging) continue;
+    w.setAlwaysOnTop(false);
+    w.setAlwaysOnTop(true, 'screen-saver');
+  }
+}
 // Sicherheitsnetz: faengt ein Pet-Fenster Klicks, obwohl die Maus gar nicht darueber ist, wieder durchlassen
 function releaseStuckClicks() {
   const c = screen.getCursorScreenPoint();
@@ -1364,8 +1376,9 @@ app.whenReady().then(() => {
   setInterval(talentTick, 30000);
   powerMonitor.on('lock-screen', () => onLocked('lock'));
   powerMonitor.on('suspend', () => onLocked('sleep'));
-  powerMonitor.on('unlock-screen', onUnlocked);
-  powerMonitor.on('resume', onUnlocked);
+  powerMonitor.on('unlock-screen', () => { onUnlocked(); setTimeout(keepOnTop, 1500); });
+  powerMonitor.on('resume', () => { onUnlocked(); setTimeout(keepOnTop, 1500); });
+  setInterval(keepOnTop, 4000); // Pets bleiben ueber allen Fenstern
   updateWatch();
   setInterval(() => maybeChat(), 12000);
   setInterval(maybeWander, 9000);
